@@ -1,15 +1,12 @@
 const mongoose = require("mongoose");
+const logger = require("./logger");
 
-/**
- * Connect to MongoDB using the URI from environment variables.
- * Logs success or exits the process on failure.
- */
 const connectDB = async () => {
   try {
     const conn = await mongoose.connect(process.env.MONGODB_URI);
-    console.log(`✅ MongoDB connected: ${conn.connection.host}`);
+    logger.success(`MongoDB connected: ${conn.connection.host}`);
   } catch (error) {
-    console.error(`❌ MongoDB connection error: ${error.message}`);
+    logger.error("MongoDB connection failed", error);
     process.exit(1);
   }
 };
