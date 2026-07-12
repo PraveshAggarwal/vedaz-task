@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema(
       default: Date.now,
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // ── Hash password before saving ───────────────────────────────────────────────
@@ -39,7 +39,7 @@ userSchema.pre("save", async function () {
   if (!this.isModified("password")) return;
 
   try {
-    const salt = await bcrypt.genSalt(12);
+    const salt = await bcrypt.genSalt(10); // Reduced from 12 to 10 for faster hashing
     this.password = await bcrypt.hash(this.password, salt);
   } catch (err) {
     logger.error("User pre-save hook (bcrypt)", err);

@@ -1,5 +1,5 @@
 const Message = require("../models/Message");
-const logger = require("../config/logger");
+const logger  = require("../config/logger");
 
 /**
  * Generates a deterministic private room ID from two usernames.
@@ -13,20 +13,41 @@ const getMessages = async (req, res) => {
     const { roomId, limit = 50, page = 1 } = req.query;
 
     if (!roomId) {
-      return res.status(400).json({ success: false, message: "roomId query param is required." });
+      return res
+        .status(400)
+        .json({ success: false, message: "roomId query param is required." });
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const limitNum = Math.min(parseInt(limit, 10), 100); // cap at 100
+    const pageNum  = Math.max(parseInt(page,  10), 1);
+    const skip     = (pageNum - 1) * limitNum;
+
+    // Optimisation: only run countDocuments when the client needs pagination
+    // info (page > 1 or client explicitly requests it via ?count=true).
+    // On page 1 (the common case) skip the extra round-trip entirely.
+    const needsCount = req.query.count === "true" || pageNum > 1;
 
     const [messages, total] = await Promise.all([
-      Message.find({ roomId }).sort({ createdAt: 1 }).skip(skip).limit(parseInt(limit)).lean(),
-      Message.countDocuments({ roomId }),
+      Message
+        .find({ roomId })
+        .sort({ createdAt: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .select("-__v")   // drop internal Mongoose field
+        .lean(),
+      needsCount
+        ? Message.countDocuments({ roomId })
+        : Promise.resolve(null),
     ]);
 
     res.status(200).json({
       success: true,
       data: messages,
-      pagination: { total, page: parseInt(page), limit: parseInt(limit) },
+      pagination: {
+        total: total ?? messages.length, // null → use actual returned count
+        page:  pageNum,
+        limit: limitNum,
+      },
     });
   } catch (error) {
     logger.error("getMessages", error);
@@ -46,12 +67,17 @@ const sendMessage = (io) => async (req, res) => {
       });
     }
 
-    const roomId = getRoomId(sender, receiver);
-    const message = await Message.create({ sender, receiver, roomId, content });
+    if (content.trim().length === 0) {
+      return res.status(400).json({ success: false, message: "Message cannot be empty." });
+    }
 
-    // Emit only to the private room
+    const roomId  = getRoomId(sender, receiver);
+    const message = await Message.create({ sender, receiver, roomId, content: content.trim() });
+
+    // Emit to private room only (not global broadcast)
     io.to(roomId).emit("privateMessage", message);
 
+    // Respond immediately — don't wait for anything else
     res.status(201).json({ success: true, data: message });
   } catch (error) {
     logger.error("sendMessage", error);
